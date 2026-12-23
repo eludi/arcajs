@@ -16,6 +16,9 @@
 ///@{ setup and resource management:
 extern void gfxInit(uint16_t vpWidth, uint16_t vpHeight, float resourceScale, void *arg);
 extern void gfxClose();
+/// returns the resource scale in effect (set by gfxInit). SVG images are rasterized and
+/// TTF fonts are baked at this scale so they stay crisp when the scene is upscaled.
+extern float gfxGetResScale();
 extern void gfxTextureFiltering(int level);
 
 /// uploads an image from a memory buffer and returns a handle (0 in case of an error)
@@ -32,6 +35,10 @@ extern uint32_t gfxImageTileGrid(uint32_t parent, uint16_t tilesX, uint16_t tile
 extern void gfxImageSetCenter(uint32_t img, float cx, float cy);
 /// returns width and height of image in pixels
 extern void gfxImageDimensions(uint32_t img, int* w, int* h);
+/// sets the scale factor applied when the image is drawn (logical size = texture size * scale)
+extern void gfxImageSetScale(uint32_t img, float scale);
+/// returns the scale factor applied when the image is drawn
+extern float gfxImageGetScale(uint32_t img);
 /// releases an image from graphics memory
 extern void gfxImageRelease(uint32_t img);
 /// uploads a TTF font resource and returns handle

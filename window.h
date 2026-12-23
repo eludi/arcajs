@@ -4,6 +4,7 @@
 
 //--- window management API ----------------------------------------
 typedef enum {
+    WINDOW_NONE = 0,
     WINDOW_FULLSCREEN = (1<<0),
     WINDOW_GL = (1<<1),
     WINDOW_VSYNC = (1<<2),

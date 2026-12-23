@@ -34,11 +34,17 @@ typedef struct {
 static ImgResource* images=NULL;
 static uint32_t numImages=0, numImagesMax=0;
 static uint32_t numFonts=0, numFontsMax=0;
+static float gfxResScale=1.0f;
+
+float gfxGetResScale() {
+	return gfxResScale;
+}
 
 void gfxInit(uint16_t vpWidth, uint16_t vpHeight, float resScale, void *arg) {
 	(void)vpWidth;
 	(void)vpHeight;
 
+	gfxResScale = (resScale > 0.0f) ? resScale : 1.0f;
 	gfxStateReset();
 	renderer = (SDL_Renderer*)arg;
 	SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
@@ -260,6 +266,15 @@ void gfxImageDimensions(uint32_t img, int* w, int* h) {
 		*h = images[img].src.h;
 }
 
+void gfxImageSetScale(uint32_t img, float scale) {
+	if(img && img < numImages)
+		images[img].sc = scale;
+}
+
+float gfxImageGetScale(uint32_t img) {
+	return (img && img < numImages) ? images[img].sc : 1.0f;
+}
+
 //--- font handling ------------------------------------------------
 
 #define GLYPH_MIN 32
@@ -269,6 +284,7 @@ typedef struct {
 	uint32_t texId;
 	int texW, texH, margin;
 	float height, ascent, descent;
+	float scale; // compensates glyphs baked at resource scale (1/resScale)
 	stbtt_bakedchar glyphData[GLYPH_COUNT];
 } FontResource;
 
@@ -287,11 +303,15 @@ static FontResource* pushNewFont() {
 }
 
 uint32_t gfxFontUpload(void* fontData, size_t dataSize, float fontHeight) {
+	// glyphs are baked at the resource scale so they stay crisp when the scene is
+	// upscaled; layout quantities are compensated back via fnt->scale (1/resScale):
+	const float resScale = gfxResScale;
+	const float bakeSize = fontHeight * resScale;
 	// render glyphs into bitmap buffer:
-	const unsigned texW = fontHeight>48.0f? 1024 : 512, texH = fontHeight>64.0f ? 2048 : 1024;
+	const unsigned texW = bakeSize>48.0f? 1024 : 512, texH = bakeSize>64.0f ? 2048 : 1024;
 	uint8_t* bitmap = malloc(texW*texH);
 	stbtt_bakedchar glyphData[GLYPH_COUNT];
-	stbtt_BakeFontBitmap(fontData,0, fontHeight, bitmap, texW, texH, GLYPH_MIN, GLYPH_COUNT, glyphData);
+	stbtt_BakeFontBitmap(fontData,0, bakeSize, bitmap, texW, texH, GLYPH_MIN, GLYPH_COUNT, glyphData);
 
 	// transfer data/metrics to texture and font spec:
 	uint8_t* pixels = malloc(texW*texH*4);
@@ -314,10 +334,13 @@ uint32_t gfxFontUpload(void* fontData, size_t dataSize, float fontHeight) {
 	fnt->texW = texW;
 	fnt->texH = texH;
 	fnt->margin = -1; // only relevant for fixed width image fonts
-	fnt->height = fontHeight;
+	fnt->height = fontHeight; // logical size (not the baked size)
+	fnt->scale = 1.0f/resScale;
 	memcpy(fnt->glyphData, glyphData, GLYPH_COUNT*sizeof(stbtt_bakedchar));
 	float lineGap;
-	stbtt_GetScaledFontVMetrics(fontData,0, fontHeight, &fnt->ascent, &fnt->descent, &lineGap);
+	stbtt_GetScaledFontVMetrics(fontData,0, bakeSize, &fnt->ascent, &fnt->descent, &lineGap);
+	fnt->ascent /= resScale; // store metrics in logical units
+	fnt->descent /= resScale;
 
 	return ++numFonts;
 }
@@ -328,6 +351,7 @@ uint32_t gfxFontFromImage(uint32_t img, int margin) {
 	fnt->texW = fnt->texH = 0;
 	fnt->margin = margin; // only relevant for fixed width image fonts
 	fnt->height = fnt->ascent = fnt->descent = 0;
+	fnt->scale = 1.0f; // fixed-width image fonts are compensated via the image scale
 	memset(fnt->glyphData, 0, sizeof(stbtt_bakedchar)*GLYPH_COUNT);
 	return ++numFonts;
 }
@@ -613,6 +637,7 @@ static void gfxFillTextProportionalFont(uint32_t font, float x, float y, const c
 	float destX = x*mat[0] + y*mat[1] + mat[2], destY = x*mat[3] + y*mat[4] + mat[5];
 	static const SDL_FPoint ctr = { 0, 0 };
 	float rot = gs[dtransf].transf[2]*180.0f/M_PI, sc = gs[dtransf].transf[3];
+	const float fsc = sc * fnt->scale; // compensate glyphs baked at resource scale
 
 	for(size_t readIndex=0; str[readIndex]; ) {
 		unsigned char c = utf8ToLatin1(str, &readIndex);
@@ -622,12 +647,12 @@ static void gfxFillTextProportionalFont(uint32_t font, float x, float y, const c
 		const stbtt_bakedchar* glyph = &fnt->glyphData[c - GLYPH_MIN];
 		int wChar = glyph->x1 - glyph->x0, hChar = glyph->y1 - glyph->y0;
 		SDL_Rect src  = { .x = glyph->x0, .y = glyph->y0, .w = wChar, .h = hChar };
-		float xoff = (glyph->xoff + 0.5f)*mat[0] + (glyph->yoff + 0.5f)*mat[1];
-		float yoff = (glyph->xoff + 0.5f)*mat[3] + (glyph->yoff + 0.5f)*mat[4];
-		SDL_FRect dest = { destX + xoff, destY + yoff, wChar*sc, hChar*sc };
+		float xoff = ((glyph->xoff + 0.5f)*mat[0] + (glyph->yoff + 0.5f)*mat[1]) * fnt->scale;
+		float yoff = ((glyph->xoff + 0.5f)*mat[3] + (glyph->yoff + 0.5f)*mat[4]) * fnt->scale;
+		SDL_FRect dest = { destX + xoff, destY + yoff, wChar*fsc, hChar*fsc };
 		SDL_RenderCopyExF(renderer, texture, &src, &dest, rot, &ctr, SDL_FLIP_NONE);
-		destX += glyph->xadvance * mat[0];
-		destY += glyph->xadvance * mat[3];
+		destX += glyph->xadvance * mat[0] * fnt->scale;
+		destY += glyph->xadvance * mat[3] * fnt->scale;
 	}
 }
 
@@ -684,7 +709,7 @@ void gfxMeasureText(uint32_t font, const char* text, float* width, float* height
 				c = ' '; // render as space
 			c-=GLYPH_MIN;
 			const stbtt_bakedchar* glyph = &fnt->glyphData[c];
-			*width += glyph->xadvance;
+			*width += glyph->xadvance * fnt->scale;
 		}
 	}
 	if(height)

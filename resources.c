@@ -138,7 +138,10 @@ static size_t ArchiveLoadImage(Archive* ar, const char* fname) {
 
 static size_t ArchiveLoadSVG(char* svg, float scale) {
 	int w, h, d;
-	unsigned char* data = svgRasterize(svg, scale, &w, &h, &d);
+	// rasterize at the resource scale so the image stays crisp when the scene is
+	// upscaled; the image scale compensates so the logical size is unchanged:
+	const float resScale = gfxGetResScale();
+	unsigned char* data = svgRasterize(svg, scale * resScale, &w, &h, &d);
 	free(svg);
 	if(data == NULL) {
 		fprintf(stderr, "Could not rasterize SVG image.\n");
@@ -146,6 +149,8 @@ static size_t ArchiveLoadSVG(char* svg, float scale) {
 	}
 	size_t img = gfxImageUpload(data, w, h, d, 0xff);
 	free(data);
+	if(img && resScale != 1.0f)
+		gfxImageSetScale(img, 1.0f/resScale);
 	return img;
 }
 

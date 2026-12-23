@@ -19,7 +19,7 @@ ifeq ($(OS),Linux)
   GLLIBS        = -lGL
   CFLAGS       += -fPIC -no-pie
   DLLFLAGS      = -shared
-  DLLSUFFIX     = .so
+  DLLSUFFIX     = .$(ARCH).so
   EXESUFFIX     = .$(shell uname -m)
   RM = rm -f
   SEP = /

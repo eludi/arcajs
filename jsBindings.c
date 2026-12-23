@@ -2626,9 +2626,8 @@ void jsvmDispatchDrawEvent(size_t vm) {
 			duk_pop(ctx);
 		duk_get_global_literal(ctx, DUK_HIDDEN_SYMBOL("gfx"));
 		callEventHandler(ctx, "draw", isMethod, 1);
-		duk_pop(ctx); // pop result
 	}
-	duk_pop(ctx); // pop global stash
+	duk_pop_2(ctx);
 
 	if(++frameCounter%30==0)
 		LocalStoragePersistChanges(ctx);
